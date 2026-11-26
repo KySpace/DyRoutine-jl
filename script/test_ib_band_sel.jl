@@ -18,12 +18,12 @@ include(joinpath(@__DIR__, "..", "src", "viscorr.jl"))
 
 # Select the extraction and correlation folders for one tag. Exports use path_output.
 # For simulation caches, path_essn and path_corr may point to the same folder.
-# path_essn = raw"C:\Users\ky\OneDrive\Source Shared\DyGist\Data\Excitations\AnlzRoutine\[07.24].100.Extr"
-# path_corr = raw"C:\Users\ky\OneDrive\Source Shared\DyGist\Data\Excitations\AnlzRoutine\[07.24].103.PrflProc.NumberMask.[←100]"
-path_essn = raw"C:\Users\ky\OneDrive\Source Shared\DyGist\Data\Excitations\Simulations\Anlz.20.Simu-05.[2026.09.04].Cache"                      
-path_corr = raw"C:\Users\ky\OneDrive\Source Shared\DyGist\Data\Excitations\Simulations\Anlz.20.Simu-05.[2026.09.04].Cache"
-path_output = raw"C:\Users\ky\OneDrive\Source Shared\DyGist\Data\Excitations\AnlzRoutine\[10.13].104.DynRangeSel.[←100,103]"
-tag = "SIMU-NTRC"
+path_essn = raw"C:\Users\ky\OneDrive\Source Shared\DyGist\Data\Excitations\AnlzRoutine\[07.24].100.Extr"
+path_corr = raw"C:\Users\ky\OneDrive\Source Shared\DyGist\Data\Excitations\AnlzRoutine\[07.24].103.PrflProc.NumberMask.[←100]"
+# path_essn = raw"C:\Users\ky\OneDrive\Source Shared\DyGist\Data\Excitations\Simulations\Anlz.20.Simu-05.[2026.09.04].Cache"                      
+# path_corr = raw"C:\Users\ky\OneDrive\Source Shared\DyGist\Data\Excitations\Simulations\Anlz.20.Simu-05.[2026.09.04].Cache"
+path_output = raw"C:\Users\ky\OneDrive\Source Shared\DyGist\Data\Excitations\AnlzRoutine\[11.21].105.DynRangeSel.[←100,103]"
+tag = "NTRC"
 initial_property = "nvlp-size-axial"
 initial_IB = nothing # Use the middle IB when nothing.
 ylim_property_overrides = (
@@ -219,6 +219,26 @@ function save_figure_preserve_axis_limits(paths::AbstractVector{<:AbstractString
     end
 end
 
+function save_ib_band_data(path::AbstractString, band;
+    tag::AbstractString, property_name::AbstractString, variant_name::AbstractString,
+    time_range::Tuple{<:Real,<:Real}, spectrum_mode::Symbol,
+    val_ib::AbstractVector{<:Real}, freq_query::AbstractVector{<:Real},
+    val_istp::AbstractVector{<:AbstractString}, val_t::AbstractVector{<:Real})
+    dims = (length(val_ib), length(freq_query), length(val_istp))
+    size(band.weight) == dims || throw(DimensionMismatch("band weight size $(size(band.weight)) must be $dims"))
+    size(band.phase) == dims || throw(DimensionMismatch("band phase size $(size(band.phase)) must be $dims"))
+    lo, hi = extrema(time_range)
+    val_t_selected = val_t[(lo .<= val_t) .& (val_t .<= hi)]
+    isempty(val_t_selected) && throw(ArgumentError("selected time range $time_range contains no time points"))
+    mkpath(dirname(path))
+    JLD2.jldsave(path;
+        tag=String(tag), property_name=String(property_name), variant_name=String(variant_name),
+        time_range=(Float64(lo), Float64(hi)), spectrum_mode,
+        val_ib=collect(val_ib), freq_query=collect(freq_query), val_istp=collect(val_istp),
+        val_t_selected=collect(val_t_selected), weight=copy(band.weight), phase_rad=copy(band.phase))
+    return path
+end
+
 function run_ib_band_sel(; path_essn::AbstractString=path_essn,
     path_corr::AbstractString=path_corr, path_output::AbstractString=path_output,
     tag::AbstractString=tag, ylim_property_overrides::NamedTuple=ylim_property_overrides)
@@ -312,6 +332,7 @@ function run_ib_band_sel(; path_essn::AbstractString=path_essn,
     query_weight_kwargs = isnothing(cache.config_corr) ? NamedTuple() :
         (hasproperty(cache.config_corr, :query_weight_kwargs) ? cache.config_corr.query_weight_kwargs : NamedTuple())
     band_now = calc_ib_band(data_now, val_t, freq_query, obs_time_range[], band_modes[idx_band_mode]; query_weight_kwargs)
+    obs_band = Observable(band_now)
     obs_band_weight = [Observable(band_now.weight[:, :, i]) for i in 1:2]
     obs_band_phase_color = [Observable(color_ib_band_phase(band_now.weight[:, :, i], band_now.phase[:, :, i])) for i in 1:2]
 
@@ -418,7 +439,8 @@ function run_ib_band_sel(; path_essn::AbstractString=path_essn,
         obs_color_mode[] = mod1(obs_color_mode[] + 1, 2)
     end
     label_save = Label(lower_controls[1, 7], "○"; width=26, tellwidth=false, halign=:center, color=:gray50)
-    button_reset_band = Button(lower_controls[1, 8]; label="Reset axes", width=100, tellwidth=false)
+    label_save_data = Label(lower_controls[1, 9], "○"; width=26, tellwidth=false, halign=:center, color=:gray50)
+    button_reset_band = Button(lower_controls[1, 10]; label="Reset axes", width=100, tellwidth=false)
     Button(lower_controls[1, 6]; label="Save SVG/PNG", width=115, tellwidth=false).clicks |> clicks -> on(clicks) do _
         spec, variant = specs[obs_property[]]
         stem = "$(tag)_ib_band_$(spec.name)_$(variant.name)_$(Dates.format(now(), "yyyymmdd_HHMMSS"))"
@@ -436,7 +458,28 @@ function run_ib_band_sel(; path_essn::AbstractString=path_essn,
             println(stderr, "Figure save failed: $(sprint(showerror, err))")
         end
     end
-    for (col, width) in enumerate((36, 220, 36, 125, 140, 115, 26, 100))
+    Button(lower_controls[1, 8]; label="Save band JLD2", width=115, tellwidth=false).clicks |> clicks -> on(clicks) do _
+        spec, variant = specs[obs_property[]]
+        mode = band_modes[obs_band_mode[]]
+        name = "$(tag)_ib_band_$(spec.name)_$(variant.name)_$(mode)_$(Dates.format(now(), "yyyymmdd_HHMMSS_sss")).jld2"
+        path_save = joinpath(path_output, name)
+        label_save_data.text = "…"
+        label_save_data.color = :gray50
+        try
+            save_ib_band_data(path_save, obs_band[];
+                tag, property_name=spec.name, variant_name=variant.name,
+                time_range=obs_time_range[], spectrum_mode=mode,
+                val_ib, freq_query, val_istp, val_t)
+            label_save_data.text = "✓"
+            label_save_data.color = :green4
+            println("Saved $path_save")
+        catch err
+            label_save_data.text = "✕"
+            label_save_data.color = :firebrick3
+            println(stderr, "IB band data save failed: $(sprint(showerror, err))")
+        end
+    end
+    for (col, width) in enumerate((36, 220, 36, 125, 140, 115, 26, 115, 26, 100))
         colsize!(lower_controls, col, Fixed(width))
     end
     band_layout = GridLayout(lower[1, 1])
@@ -509,6 +552,7 @@ function run_ib_band_sel(; path_essn::AbstractString=path_essn,
     function update_band!()
         data = get_data(obs_property[])
         band = calc_ib_band(data, val_t, freq_query, obs_time_range[], band_modes[obs_band_mode[]]; query_weight_kwargs)
+        obs_band[] = band
         for i in 1:2
             obs_band_weight[i][] = band.weight[:, :, i]
             obs_band_phase_color[i][] = color_ib_band_phase(band.weight[:, :, i], band.phase[:, :, i])
