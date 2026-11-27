@@ -2,7 +2,6 @@ using CairoMakie
 using CSV
 using DataFrames
 using JLD2
-using LaTeXStrings
 include(joinpath(@__DIR__, "..", "src", "bdg.jl"))
 
 path_comparison = raw"C:\Users\ky\OneDrive\Source Shared\DyGist\Data\Excitations\Simulations\[2026.11.21].Comparisons"
@@ -24,7 +23,7 @@ for (key, rows) in pairs(groups)
     fig = Figure(size = (730, 410), backgroundcolor = :transparent, fontsize = 17)
     ax = Axis(fig[1, 1];
         title = "$(key.sector) / $(key.symmetry_sector)",
-        xlabel = L"a_{22}/a_0", ylabel = "Frequency (Hz)",
+        xlabel = bdg_a22_axis_label(), ylabel = "Frequency (Hz)",
         backgroundcolor = :transparent, xgridvisible = false, ygridvisible = false,
         yticks = 0:50:100, yminorticks = setdiff(0:10:120, 0:50:100),
         yminorticksvisible = true, xtickalign = 1, ytickalign = 1, yminortickalign = 1,

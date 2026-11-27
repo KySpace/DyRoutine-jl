@@ -18,12 +18,12 @@ include(joinpath(@__DIR__, "..", "src", "viscorr.jl"))
 
 # Select the extraction and correlation folders for one tag. Exports use path_output.
 # For simulation caches, path_essn and path_corr may point to the same folder.
-path_essn = raw"C:\Users\ky\OneDrive\Source Shared\DyGist\Data\Excitations\AnlzRoutine\[07.24].100.Extr"
-path_corr = raw"C:\Users\ky\OneDrive\Source Shared\DyGist\Data\Excitations\AnlzRoutine\[07.24].103.PrflProc.NumberMask.[←100]"
-# path_essn = raw"C:\Users\ky\OneDrive\Source Shared\DyGist\Data\Excitations\Simulations\Anlz.20.Simu-05.[2026.09.04].Cache"                      
-# path_corr = raw"C:\Users\ky\OneDrive\Source Shared\DyGist\Data\Excitations\Simulations\Anlz.20.Simu-05.[2026.09.04].Cache"
+# path_essn = raw"C:\Users\ky\OneDrive\Source Shared\DyGist\Data\Excitations\AnlzRoutine\[07.24].100.Extr"
+# path_corr = raw"C:\Users\ky\OneDrive\Source Shared\DyGist\Data\Excitations\AnlzRoutine\[07.24].103.PrflProc.NumberMask.[←100]"
+path_essn = raw"C:\Users\ky\OneDrive\Source Shared\DyGist\Data\Excitations\Simulations\Anlz.20.Simu-05.[2026.09.04].Cache"                      
+path_corr = raw"C:\Users\ky\OneDrive\Source Shared\DyGist\Data\Excitations\Simulations\Anlz.20.Simu-05.[2026.09.04].Cache"
 path_output = raw"C:\Users\ky\OneDrive\Source Shared\DyGist\Data\Excitations\AnlzRoutine\[11.21].105.DynRangeSel.[←100,103]"
-tag = "NTRC"
+tag = "SIMU-NTRC"
 initial_property = "nvlp-size-axial"
 initial_IB = nothing # Use the middle IB when nothing.
 ylim_property_overrides = (

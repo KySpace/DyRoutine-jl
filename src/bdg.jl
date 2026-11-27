@@ -1,6 +1,11 @@
 using DataFrames
 using CairoMakie: Makie
 
+function bdg_a22_axis_label()
+    return Makie.rich(Makie.rich("a"; font = :italic), Makie.subscript("22"), "/",
+        Makie.rich("a"; font = :italic), Makie.subscript("0"))
+end
+
 const BDG_BRANCH_COLORS = Tuple(Makie.to_colormap(:tab10)[[1, 2, 3, 4, 5, 6, 7, 8, 9, 10]])
 
 """Seaborn Deep in source order, omitting the fourth (red) and last (cyan) colors."""
