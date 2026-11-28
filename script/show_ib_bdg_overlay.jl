@@ -34,6 +34,23 @@ function find_ib_spectral_peaks(weight::AbstractMatrix, min_prom::Real = 0)
         for j in peaks_at(i)]
 end
 
+function collect_ib_peak_dots(band, isotope::AbstractString, min_prom::Real)
+    isotopes = isotope == "combined" ? ("162", "164") : (isotope,)
+    positions = Point2d[]
+    colors = RGBAf[]
+    for istp in isotopes
+        i = findfirst(==(istp), band.istp)
+        indices = find_ib_spectral_peaks(view(band.weight, :, :, i), min_prom)
+        color = gen_clrmap_solo(hue_theme_istp[istp])[192]
+        for index in indices
+            x, y = Tuple(index)
+            push!(positions, Point2d(band.ib[x], band.freq[y]))
+            push!(colors, color)
+        end
+    end
+    return (; positions, colors)
+end
+
 function add_cycle_menu!(controls::GridLayout, row::Integer, label::AbstractString, options)
     Label(controls[row, 1], label; halign = :left)
     prev = Button(controls[row, 2]; label = "←", width = 36)
@@ -83,17 +100,7 @@ function draw_ib_bdg_overlay!(layout, band, tables, sector, isotope, show_peaks,
         Makie.update!(combined_heat; arg1 = b.ib, arg2 = b.freq, arg3 = color_combined_spectrum(b, w))
     end
 
-    peak_data = lift(band, isotope, weight_max, min_prom) do b, i, w, prom
-        if i == "combined"
-            indices = find_ib_spectral_peaks(dropdims(sum(b.weight; dims = 3); dims = 3), prom)
-            colors = color_combined_spectrum(b, w)[indices]
-        else
-            indices = find_ib_spectral_peaks(view(b.weight, :, :, findfirst(==(i), b.istp)), prom)
-            colors = fill(gen_clrmap_solo(hue_theme_istp[i])[192], length(indices))
-        end
-        positions = Point2d[Point2d(b.ib[x], b.freq[y]) for (x, y) in Tuple.(indices)]
-        (; positions, colors)
-    end
+    peak_data = lift(collect_ib_peak_dots, band, isotope, min_prom)
     peak_positions = lift(p -> p.positions, peak_data)
     peaks = scatter!(ax, peak_positions[], color = peak_data[].colors, markersize = 7, visible = show_peaks)
     on(peak_data) do p
