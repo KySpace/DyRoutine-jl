@@ -1,8 +1,18 @@
 using Dates
 using JLD2
 using Peaks: findmaxima, peakproms!
+using Printf: @sprintf
 include(joinpath(@__DIR__, "..", "src", "graphics.jl"))
 include(joinpath(@__DIR__, "..", "src", "bdg.jl"))
+
+format_overlay_number(x::Real) = @sprintf("%#.4g", x)
+
+function label_overlay_calibration(simulated::Bool, ib_anchor::Real, scale::Real)
+    if simulated
+        return "1:1 alignment  ·  Offset $(format_overlay_number(0.0))  ·  Scale $(format_overlay_number(1.0))"
+    end
+    return "IB offset at 99.5  $(format_overlay_number(ib_anchor)) A  ·  Scale $(format_overlay_number(scale)) A/a₀"
+end
 
 function load_overlay_band(path::AbstractString)
     jldopen(path) do f
@@ -12,7 +22,7 @@ function load_overlay_band(path::AbstractString)
         issetequal(istp, ["162", "164"]) || throw(ArgumentError("Unexpected isotopes $istp in $path"))
         lo, hi = f["time_range"]
         tag = f["tag"]
-        label = "$tag · $(f["variant_name"]) · $(lo)–$(hi) ms"
+        label = "$tag · $(f["variant_name"]) · $(format_overlay_number(lo))–$(format_overlay_number(hi)) ms"
         return (; path, label, simulated = startswith(tag, "SIMU-"), ib, freq, istp, weight)
     end
 end
@@ -178,8 +188,8 @@ function show_ib_bdg_overlay(dir_band::AbstractString, path_bdg::AbstractString;
     ib_min, ib_max = extrema(Iterators.flatten(b.ib for b in bands if !b.simulated); init = (5.325, 5.326))
     sliders = SliderGrid(fig[2, 1],
         (label = "Heatmap weight maximum", range = 0.5:0.05:4.5, startvalue = 1.0, format = "{:.2f}"),
-        (label = "IB at 99.5 a₀ (A)", range = ib_min:0.00005:ib_max, startvalue = 5.326, format = "{:.5f}"),
-        (label = "Scale (A/a₀)", range = 0.0001:0.00001:0.005, startvalue = 0.0027, format = "{:.5f}"),
+        (label = "IB at 99.5 a₀ (A)", range = ib_min:0.00005:ib_max, startvalue = 5.326, format = format_overlay_number),
+        (label = "Scale (A/a₀)", range = 0.0001:0.00001:0.005, startvalue = 0.0027, format = format_overlay_number),
         (label = "Minimum peak prominence", range = 0.0:0.01:2.0, startvalue = 0.0, format = "{:.2f}"))
     weight_max, ib_anchor, scale, min_prom = [slider.value for slider in sliders.sliders]
     plot_layout = GridLayout(fig[3, 1])
@@ -194,13 +204,16 @@ function show_ib_bdg_overlay(dir_band::AbstractString, path_bdg::AbstractString;
     on(button.clicks) do _
         try
             b, group = band[], sector[]
-            out = Figure(size = (960, 570), fontsize = 16, backgroundcolor = :transparent)
+            out = Figure(size = (960, 595), fontsize = 16, backgroundcolor = :transparent)
             # Freeze the selected data, calibration and zoom for the export.
             view = draw_ib_bdg_overlay!(GridLayout(out[1, 1]), Observable(b),
                 Dict(group => tables[group]), Observable(group), Observable(isotope[]),
                 Observable(toggle_peaks.active[]), Observable(weight_max[]), Observable(ib_anchor[]),
                 Observable(scale[]), Observable(min_prom[]))
             limits!(view.ax, plot.ax.finallimits[])
+            Label(out[2, 1], label_overlay_calibration(b.simulated, ib_anchor[], scale[]);
+                halign = :right, fontsize = 13, tellwidth = false)
+            rowgap!(out.layout, 8)
             stamp = Dates.format(now(), "yyyymmdd_HHMMSS_sss")
             mode = toggle_peaks.active[] ? "peaks" : "heatmap"
             spectrum = isotope[] == "combined" ? "combined" : "Dy$(isotope[])"
