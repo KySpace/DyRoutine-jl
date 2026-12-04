@@ -235,7 +235,7 @@ function show_ib_bdg_overlay(dir_band::AbstractString, path_bdg::AbstractString;
 end
 
 dir_ib_overlay = raw"C:\Users\ky\OneDrive\Source Shared\DyGist\Data\Excitations\AnlzRoutine\[11.21].105.DynRangeSel.[←100,103]"
-path_bdg_overlay = raw"C:\Users\ky\OneDrive\Source Shared\DyGist\Data\Excitations\Simulations\[2026.11.21].Comparisons\four_sector_bdg_modes_a22_90_to110.jld2"
+path_bdg_overlay = raw"C:\Users\ky\OneDrive\Source Shared\DyGist\Data\Excitations\Simulations\06.[2026.11.21].BdG\four_sector_bdg_modes_a22_90_to110.jld2"
 ib_bdg_viewer = show_ib_bdg_overlay(dir_ib_overlay, path_bdg_overlay)
 if !isinteractive() && abspath(PROGRAM_FILE) == @__FILE__
     wait(ib_bdg_viewer.screen)

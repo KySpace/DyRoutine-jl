@@ -4,7 +4,7 @@ using DataFrames
 using JLD2
 include(joinpath(@__DIR__, "..", "src", "bdg.jl"))
 
-path_comparison = raw"C:\Users\ky\OneDrive\Source Shared\DyGist\Data\Excitations\Simulations\[2026.11.21].Comparisons"
+path_comparison = raw"C:\Users\ky\OneDrive\Source Shared\DyGist\Data\Excitations\Simulations\06.[2026.11.21].BdG"
 path_csv = isempty(ARGS) ? joinpath(path_comparison, "four_sector_bdg_modes_a22_90_to110.csv") : only(ARGS)
 path_stem = splitext(path_csv)[1]
 modes = CSV.read(path_csv, DataFrame; stripwhitespace = true, stringtype = String, pool = false)
