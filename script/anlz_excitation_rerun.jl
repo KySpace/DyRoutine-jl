@@ -22,7 +22,7 @@ include(joinpath(@__DIR__, "..", "src", "vispca.jl"))
 path_root = raw"C:\Users\ky\OneDrive\Source Shared\DyGist\Data\Excitations\AnlzRoutine"
 tag = "NTRC"
 title_load = "[07.24].100.Extr"
-title_anlz = "[07.24].103.PrflProc.NumberMask.[←100]"
+title_anlz = "[12.04].106.EvolBand.[←100]"
 
 path_load = joinpath(path_root, title_load)
 path_output = joinpath(path_root, title_anlz)

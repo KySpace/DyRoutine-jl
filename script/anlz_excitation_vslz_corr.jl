@@ -38,6 +38,31 @@ end
 log_done("saved spectrum-vs-IB figures", t_stage)
 end
 
+## Property evolution versus IB
+t_stage = log_step("building and saving evolution-vs-IB figures")
+evol_by_variant = calc_trend_evol_from_extr(extr_fmt)
+for spec in trend_property_specs, variant in spec.variants
+    name_variant_file = replace(variant.label, r"[^A-Za-z0-9]+" => "_") |> s -> replace(s, r"^_|_$" => "")
+    fig_evol = plot_evol_variant_IB_istp(
+        evol_by_variant[variant.name],
+        val_vars.IB,
+        val_vars.t_hold,
+        val_vars.istp,
+        "$tag | evolution vs IB | $(spec.name) | $(variant.label)";
+        label=replace(spec.ylabel, r"\s+" => " "),
+        colorrange=spec.ylim,
+    )
+    resize_to_layout!(fig_evol)
+    for format in ("pdf", "png")
+        save(
+            joinpath(path_output, @sprintf("evol_IB_%s_%s_[%s].%s", spec.name, name_variant_file, tag, format)),
+            fig_evol;
+            backend=CairoMakie,
+        )
+    end
+end
+log_done("saved evolution-vs-IB figures", t_stage)
+
 ##
 selector_t_hold_prfl_modl = @isdefined(selector_t_hold_prfl_modl) ? selector_t_hold_prfl_modl : (t -> true)
 selector_pos_prfl_modl = @isdefined(selector_pos_prfl_modl) ? selector_pos_prfl_modl : (k -> true)

@@ -1121,6 +1121,73 @@ function plot_spectrum_property_IB_istp!(
     return nothing
 end
 
+function plot_evol_variant_IB_istp(
+    evol_fmt::AbstractArray{<:Real,4},
+    val_IB::AbstractVector{<:Real},
+    val_t::AbstractVector{<:Real},
+    val_istp::AbstractVector,
+    title::AbstractString;
+    label::AbstractString,
+    colorrange::Union{Nothing,Tuple{Real,Real}}=nothing,
+    width::Real=740,
+    height::Real=340,
+)
+    n_IB, n_rep, n_t, n_istp = size(evol_fmt)
+    isempty(evol_fmt) && throw(ArgumentError("evol_fmt must contain IB, repeat, time, and isotope values"))
+    (n_IB, n_t, n_istp) == (length(val_IB), length(val_t), length(val_istp)) ||
+        throw(DimensionMismatch("evol_fmt size $(size(evol_fmt)) does not match $(length(val_IB)) IB, $(length(val_t)) time, and $(length(val_istp)) isotope values"))
+
+    idx_IB = sortperm(val_IB)
+    idx_t = sortperm(val_t)
+    IB_sorted = val_IB[idx_IB]
+    t_sorted = val_t[idx_t]
+    halfstep_IB = diff(IB_sorted) ./ 2
+    all(isfinite, IB_sorted) && all(>(0), halfstep_IB) ||
+        throw(ArgumentError("IB values must be finite and distinct, got $val_IB"))
+    all(isfinite, t_sorted) && all(>(0), diff(t_sorted)) ||
+        throw(ArgumentError("time values must be finite and distinct, got $val_t"))
+
+    # Divide each midpoint-bounded IB interval equally among its repeats.
+    halfstep_left, halfstep_right = n_IB == 1 ? (0.0005, 0.0005) : (first(halfstep_IB), last(halfstep_IB))
+    edge_IB = [first(IB_sorted) - halfstep_left; IB_sorted[1:end-1] .+ halfstep_IB; last(IB_sorted) + halfstep_right]
+    edge_rep = [lo + (hi - lo) * (r - 1) / n_rep
+                for r in 1:n_rep, (lo, hi) in zip(edge_IB[1:end-1], edge_IB[2:end])]
+    edge_IB_rep = [vec(edge_rep); last(edge_IB)]
+
+    if isnothing(colorrange)
+        evol_finite = filter(isfinite, vec(evol_fmt))
+        lo, hi = isempty(evol_finite) ? (0.0, 1.0) : extrema(evol_finite)
+        pad = max(abs(lo), 1) * 0.01
+        colorrange = lo == hi ? (lo - pad, hi + pad) : (lo, hi)
+    end
+    all(isfinite, colorrange) && first(colorrange) < last(colorrange) ||
+        throw(ArgumentError("colorrange must contain two increasing finite limits, got $colorrange"))
+
+    fig = Figure()
+    Label(fig[0, 1:2*n_istp], title; tellwidth=false, halign=:left)
+    for (i, istp) in enumerate(val_istp)
+        ax = Axis(
+            fig[1, 2*i-1];
+            title="istp=$istp",
+            width,
+            height,
+            xlabel="IB (A)",
+            ylabel="t hold (ms)",
+            xticks=(IB_sorted, string.(IB_sorted)),
+            yreversed=true,
+            xautolimitmargin=(0, 0),
+            yautolimitmargin=(0, 0),
+            xgridvisible=false,
+            ygridvisible=false,
+        )
+        mat_evol = permutedims(evol_fmt[idx_IB, :, idx_t, i], (2, 1, 3)) |> e -> reshape(e, n_rep * n_IB, n_t)
+        hm = heatmap!(ax, edge_IB_rep, t_sorted, mat_evol; colorrange, colormap=gen_clrmap_solo(hue_theme_istp[istp]))
+        vlines!(ax, edge_IB[2:end-1]; color=(:black, 0.35), linewidth=0.75)
+        Colorbar(fig[1, 2*i], hm; label)
+    end
+    return fig
+end
+
 function plot_trends_sidepeak!(axs::Dict, trend::Dict, istp; to_clean=false, alpha=1.0, is_stacked=false, to_legend=false, to_overlay=false)
     hue_theme = hue_theme_istp[istp]
     clr_mmt = Oklch(0.52, 0.14, hue_theme)

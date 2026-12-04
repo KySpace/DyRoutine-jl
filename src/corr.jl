@@ -310,6 +310,24 @@ function calc_selector_mask(selector::Function, t_vec::AbstractVector, name_sele
     return mask
 end
 
+function calc_trend_evol_from_extr(extr::AbstractArray{SoloExtract})
+    return Dict(
+        "dens-sum" => map(e -> e.essentials.sum_dens_full, extr),
+        "fit-weight" => map(e -> e.sidepeak.params_tailess.weight, extr),
+        "fit-height" => map(e -> e.sidepeak.params_tailess.height, extr),
+        "fit-wavenum" => map(e -> e.sidepeak.params_tailess.wavenum, extr),
+        "fit-width" => map(e -> e.sidepeak.params_tailess.width, extr),
+        "moment-weight" => map(e -> e.sidepeak.moments.weight, extr),
+        "moment-height" => map(e -> e.sidepeak.moments.height, extr),
+        "moment-wavenum" => map(e -> e.sidepeak.moments.wavenum, extr),
+        "moment-width" => map(e -> e.sidepeak.moments.width, extr),
+        "fit-size-x" => map(e -> e.envelope.params_asymm.size[1], extr),
+        "fit-size-y" => map(e -> e.envelope.params_asymm.size[2], extr),
+        "fit-cent-x" => map(e -> e.envelope.params_asymm.cent[1], extr),
+        "fit-cent-y" => map(e -> e.envelope.params_asymm.cent[2], extr),
+    )
+end
+
 function anlz_trend_from_extr(
     t_vec::AbstractVector{<:Real},
     extr::AbstractVector{SoloExtract},
@@ -334,33 +352,7 @@ function anlz_trend_from_extr(
     evol_moment_sp_fidl = extr |> e -> map(t -> t.sidepeak.moments.weight < 0.05 ? 0 : 1, e)
     query_weight_sel = key -> evol -> query_weight(evol, mask_sel[key], t_vec, freq_query; query_weight_kwargs...)
     query_weight_sel_fidl = (key, fidl) -> evol -> query_weight(evol, mask_sel[key], t_vec, freq_query; weight=fidl, query_weight_kwargs...)
-    evol_dens_sum = extr |> e -> map(t -> t.essentials.sum_dens_full, e)
-    evol_fit_weight = extr |> e -> map(t -> t.sidepeak.params_tailess.weight, e)
-    evol_fit_height = extr |> e -> map(t -> t.sidepeak.params_tailess.height, e)
-    evol_fit_wavenum = extr |> e -> map(t -> t.sidepeak.params_tailess.wavenum, e)
-    evol_fit_width = extr |> e -> map(t -> t.sidepeak.params_tailess.width, e)
-    evol_fit_size_x = extr |> e -> map(t -> t.envelope.params_asymm.size[1], e)
-    evol_fit_size_y = extr |> e -> map(t -> t.envelope.params_asymm.size[2], e)
-    evol_fit_cent_x = extr |> e -> map(t -> t.envelope.params_asymm.cent[1], e)
-    evol_fit_cent_y = extr |> e -> map(t -> t.envelope.params_asymm.cent[2], e)
-    evol_moment_weight = extr |> e -> map(t -> t.sidepeak.moments.weight, e)
-    evol_moment_height = extr |> e -> map(t -> t.sidepeak.moments.height, e)
-    evol_moment_wavenum = extr |> e -> map(t -> t.sidepeak.moments.wavenum, e)
-    evol_moment_width = extr |> e -> map(t -> t.sidepeak.moments.width, e)
-
-    spct_dens_sum = evol_dens_sum |> query_weight_sel(:number)
-    spct_fit_weight = evol_fit_weight |> query_weight_sel(:sp_weight)
-    spct_fit_height = evol_fit_height |> query_weight_sel(:sp_height)
-    spct_fit_wavenum = evol_fit_wavenum |> query_weight_sel_fidl(:sp_wavenum, evol_fit_sp_fidl)
-    spct_fit_width = evol_fit_width |> query_weight_sel_fidl(:sp_width, evol_fit_sp_fidl)
-    spct_moment_weight = evol_moment_weight |> query_weight_sel(:sp_weight)
-    spct_moment_height = evol_moment_height |> query_weight_sel(:sp_height)
-    spct_moment_wavenum = evol_moment_wavenum |> query_weight_sel_fidl(:sp_wavenum, evol_moment_sp_fidl)
-    spct_moment_width = evol_moment_width |> query_weight_sel_fidl(:sp_width, evol_moment_sp_fidl)
-    spct_fit_size_x = evol_fit_size_x |> query_weight_sel(:nvlp)
-    spct_fit_size_y = evol_fit_size_y |> query_weight_sel(:nvlp)
-    spct_fit_cent_x = evol_fit_cent_x |> query_weight_sel(:nvlp)
-    spct_fit_cent_y = evol_fit_cent_y |> query_weight_sel(:nvlp)
+    evol = calc_trend_evol_from_extr(extr)
     return Dict(
         "t_vec" => t_vec,
         "t_vec_sel_number" => t_vec_sel[:number],
@@ -374,34 +366,22 @@ function anlz_trend_from_extr(
         "t_vec_sel_nvlp" => t_vec_sel[:nvlp],
         "mask_sel" => mask_sel[:sp_weight],
         "freq_query" => freq_query,
-        "evol-all-dens-sum" => evol_dens_sum,
         "evol-all-fit-sp-fidl" => evol_fit_sp_fidl,
         "evol-all-moment-sp-fidl" => evol_moment_sp_fidl,
-        "evol-all-fit-weight" => evol_fit_weight,
-        "evol-all-fit-height" => evol_fit_height,
-        "evol-all-fit-wavenum" => evol_fit_wavenum,
-        "evol-all-fit-width" => evol_fit_width,
-        "evol-all-moment-weight" => evol_moment_weight,
-        "evol-all-moment-height" => evol_moment_height,
-        "evol-all-moment-wavenum" => evol_moment_wavenum,
-        "evol-all-moment-width" => evol_moment_width,
-        "evol-all-fit-size-x" => evol_fit_size_x,
-        "evol-all-fit-size-y" => evol_fit_size_y,
-        "evol-all-fit-cent-x" => evol_fit_cent_x,
-        "evol-all-fit-cent-y" => evol_fit_cent_y,
-        "spct-sel-dens-sum" => spct_dens_sum,
-        "spct-sel-fit-weight" => spct_fit_weight,
-        "spct-sel-fit-height" => spct_fit_height,
-        "spct-sel-fit-wavenum" => spct_fit_wavenum,
-        "spct-sel-fit-width" => spct_fit_width,
-        "spct-sel-moment-weight" => spct_moment_weight,
-        "spct-sel-moment-height" => spct_moment_height,
-        "spct-sel-moment-wavenum" => spct_moment_wavenum,
-        "spct-sel-moment-width" => spct_moment_width,
-        "spct-sel-fit-size-x" => spct_fit_size_x,
-        "spct-sel-fit-size-y" => spct_fit_size_y,
-        "spct-sel-fit-cent-x" => spct_fit_cent_x,
-        "spct-sel-fit-cent-y" => spct_fit_cent_y,
+        ("evol-all-$name" => values for (name, values) in evol)...,
+        "spct-sel-dens-sum" => query_weight_sel(:number)(evol["dens-sum"]),
+        "spct-sel-fit-weight" => query_weight_sel(:sp_weight)(evol["fit-weight"]),
+        "spct-sel-fit-height" => query_weight_sel(:sp_height)(evol["fit-height"]),
+        "spct-sel-fit-wavenum" => query_weight_sel_fidl(:sp_wavenum, evol_fit_sp_fidl)(evol["fit-wavenum"]),
+        "spct-sel-fit-width" => query_weight_sel_fidl(:sp_width, evol_fit_sp_fidl)(evol["fit-width"]),
+        "spct-sel-moment-weight" => query_weight_sel(:sp_weight)(evol["moment-weight"]),
+        "spct-sel-moment-height" => query_weight_sel(:sp_height)(evol["moment-height"]),
+        "spct-sel-moment-wavenum" => query_weight_sel_fidl(:sp_wavenum, evol_moment_sp_fidl)(evol["moment-wavenum"]),
+        "spct-sel-moment-width" => query_weight_sel_fidl(:sp_width, evol_moment_sp_fidl)(evol["moment-width"]),
+        "spct-sel-fit-size-x" => query_weight_sel(:nvlp)(evol["fit-size-x"]),
+        "spct-sel-fit-size-y" => query_weight_sel(:nvlp)(evol["fit-size-y"]),
+        "spct-sel-fit-cent-x" => query_weight_sel(:nvlp)(evol["fit-cent-x"]),
+        "spct-sel-fit-cent-y" => query_weight_sel(:nvlp)(evol["fit-cent-y"]),
     )
 end
 
