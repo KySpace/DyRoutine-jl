@@ -5,13 +5,66 @@ using JLD2
 include(joinpath(@__DIR__, "..", "src", "bdg.jl"))
 
 path_comparison = raw"C:\Users\ky\OneDrive\Source Shared\DyGist\Data\Excitations\Simulations\06.[2026.11.21].BdG"
+dir_response = joinpath(path_comparison, "elongated_trap_bdg_ramps_handoff_20261201", "complete_evidence", "tables")
+response_files = (
+    couplings = (path = joinpath(dir_response, "bdg_observable_couplings.csv"),
+        sector = "even_x_even_y", a22 = :a22_a0, mode = :mode_index, frequency = :bdg_frequency_hz),
+    signed = (path = joinpath(dir_response, "mode_fingerprints", "signed_responses.csv"),
+        sector = "even_x_even_y", a22 = :a22, mode = :mode, frequency = :frequency_hz),
+    odd_x = (path = joinpath(dir_response, "odd_x_even_y", "mode_responses.csv"),
+        sector = "odd_x_even_y", a22 = :a22, mode = :mode, frequency = :frequency_hz),
+)
+response_columns = (
+    xM1_162 = ((:couplings, :COM1_x_coupling), (:odd_x, :COM_1)),
+    xM1_164 = ((:couplings, :COM2_x_coupling), (:odd_x, :COM_2)),
+    xM2_162 = ((:signed, :M2_1_x), (:odd_x, :M2_1_linear)),
+    xM2_164 = ((:signed, :M2_2_x), (:odd_x, :M2_2_linear)),
+    yM1_162 = ((:couplings, :COM1_y_coupling),),
+    yM1_164 = ((:couplings, :COM2_y_coupling),),
+    yM2_162 = ((:signed, :M2_1_y),),
+    yM2_164 = ((:signed, :M2_2_y),),
+    fM0_162 = ((:signed, :height_1),),
+    fM0_164 = ((:signed, :height_2),),
+    fM1_162 = ((:signed, :position_1),),
+    fM1_164 = ((:signed, :position_2),),
+)
+
+function align_bdg_response_rows(modes::AbstractDataFrame, spec::NamedTuple)
+    response = CSV.read(spec.path, DataFrame; stripwhitespace = true)
+    rows = Dict((r[spec.a22], r[spec.mode]) => r for r in eachrow(response))
+    length(rows) == nrow(response) || throw(ArgumentError("Duplicate BdG mode keys in $(spec.path)"))
+    return map(eachrow(modes)) do mode
+        mode.symmetry_sector == spec.sector || return nothing
+        row = get(rows, (mode.a22_a0, mode.mode_index), nothing)
+        isnothing(row) && return nothing
+        isapprox(mode.frequency_real_hz, row[spec.frequency]; atol = 1e-8, rtol = 0) ||
+            throw(ArgumentError("BdG frequency mismatch at a22=$(mode.a22_a0), $(spec.sector) mode $(mode.mode_index) in $(spec.path)"))
+        return row
+    end
+end
+
 path_csv = isempty(ARGS) ? joinpath(path_comparison, "four_sector_bdg_modes_a22_90_to110.csv") : only(ARGS)
 path_stem = splitext(path_csv)[1]
+path_jld2 = joinpath(dirname(path_csv), "bdg_modes_signal_observable.jld2")
 modes = CSV.read(path_csv, DataFrame; stripwhitespace = true, stringtype = String, pool = false)
 rename!(strip, modes)
+response_rows = map(spec -> align_bdg_response_rows(modes, spec), response_files)
+for (name, sources) in pairs(response_columns)
+    coefficients = Vector{Union{Missing, Float64}}(missing, nrow(modes))
+    for (file, column) in sources
+        for (i, row) in pairs(response_rows[file])
+            isnothing(row) && continue
+            value = row[column]
+            if !ismissing(value) && isfinite(value)
+                coefficients[i] = abs(value)
+            end
+        end
+    end
+    modes[!, name] = coefficients
+end
 groups = groupby(modes, [:sector, :symmetry_sector])
 
-jldopen(path_stem * ".jld2", "w") do file
+jldopen(path_jld2, "w") do file
     for (key, rows) in pairs(groups)
         file["$(key.sector)/$(key.symmetry_sector)"] = DataFrame(rows)
     end

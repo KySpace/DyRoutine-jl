@@ -17,7 +17,7 @@ end
 function split_bdg_branch(mode::AbstractDataFrame)
     is_imag = mode.mode_stability .== "imaginary"
     freq = ifelse.(is_imag, abs.(mode.frequency_imag_hz), mode.plot_frequency_hz)
-    run(points, dashed) = (; a22 = mode.a22_a0[points], freq = freq[points], dashed)
+    run(rows, dashed) = (; a22 = mode.a22_a0[rows], freq = freq[rows], dashed, rows)
     length(freq) == 1 && return [run(1:1, false)]
 
     dashed = is_imag[1:end-1] .| is_imag[2:end]

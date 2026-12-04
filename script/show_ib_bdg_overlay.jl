@@ -5,6 +5,21 @@ using Printf: @sprintf
 include(joinpath(@__DIR__, "..", "src", "graphics.jl"))
 include(joinpath(@__DIR__, "..", "src", "bdg.jl"))
 
+# Use nothing as the variant to match all variants of a property.
+const BDG_SIGNAL_BY_BAND = Dict(
+    ("number", nothing) => :M0,
+    ("nvlp-center", "fit-cent-x") => :yM1,
+    ("nvlp-center", "fit-cent-y") => :xM1,
+    ("nvlp-size-axial", nothing) => :xM2,
+    ("nvlp-size-radial", nothing) => :yM2,
+    ("weight", nothing) => :fM0,
+    ("height", nothing) => :fM0,
+    ("wavenum", nothing) => :fM1,
+    ("width", nothing) => :fM2,
+)
+const BDG_LINEWIDTH_RANGE = (min = 0.8, max = 4.0)
+const BDG_RESPONSE_ZERO_ATOL = eps(Float64)
+
 format_overlay_number(x::Real) = @sprintf("%#.4g", x)
 
 function label_overlay_calibration(simulated::Bool, ib_anchor::Real, scale::Real)
@@ -22,9 +37,46 @@ function load_overlay_band(path::AbstractString)
         issetequal(istp, ["162", "164"]) || throw(ArgumentError("Unexpected isotopes $istp in $path"))
         lo, hi = f["time_range"]
         tag = f["tag"]
-        label = "$tag · $(f["variant_name"]) · $(format_overlay_number(lo))–$(format_overlay_number(hi)) ms"
-        return (; path, label, simulated = startswith(tag, "SIMU-"), ib, freq, istp, weight)
+        property = haskey(f, "property_name") ? f["property_name"] : ""
+        variant = f["variant_name"]
+        label = "$tag · $variant · $(format_overlay_number(lo))–$(format_overlay_number(hi)) ms"
+        return (; path, label, property, variant, simulated = startswith(tag, "SIMU-"), ib, freq, istp, weight)
     end
+end
+
+function overlay_bdg_signal(property::AbstractString, variant::AbstractString)
+    return get(BDG_SIGNAL_BY_BAND, (property, variant), get(BDG_SIGNAL_BY_BAND, (property, nothing), nothing))
+end
+
+function calc_bdg_response_maxima(tables::AbstractDict)
+    maxima = Dict{Symbol, Float64}()
+    for signal in unique(values(BDG_SIGNAL_BY_BAND))
+        max_response = 0.0
+        for table in values(tables), isotope in ("162", "164")
+            column = Symbol(signal, "_", isotope)
+            hasproperty(table, column) || continue
+            max_response = max(max_response, maximum(skipmissing(table[!, column]); init = 0.0))
+        end
+        maxima[signal] = max_response
+    end
+    return maxima
+end
+
+function calc_bdg_linewidths(mode::AbstractDataFrame, signal::Union{Symbol, Nothing},
+    isotope::AbstractString, max_responses::AbstractDict)
+    lo, hi = BDG_LINEWIDTH_RANGE.min, BDG_LINEWIDTH_RANGE.max
+    max_response = get(max_responses, signal, 0.0)
+    # Keep roundoff in symmetry-forbidden responses from setting the plot scale.
+    max_response > BDG_RESPONSE_ZERO_ATOL || return fill(lo, nrow(mode))
+    # A combined spectrum shows both isotope signals, so use the stronger response.
+    isotopes = isotope == "combined" ? ("162", "164") : (isotope,)
+    responses = zeros(nrow(mode))
+    for i in isotopes
+        column = Symbol(signal, "_", i)
+        hasproperty(mode, column) || continue
+        responses .= max.(responses, coalesce.(mode[!, column], 0.0))
+    end
+    return lo .+ (hi - lo) .* (responses ./ max_response)
 end
 
 function color_combined_spectrum(band, weight_max::Real)
@@ -75,12 +127,22 @@ function add_cycle_menu!(controls::GridLayout, row::Integer, label::AbstractStri
     return (; menu, prev, next)
 end
 
-function draw_ib_bdg_overlay!(layout, band, tables, sector, isotope, show_peaks, weight_max, ib_anchor, scale, min_prom)
+function draw_ib_bdg_overlay!(layout, band, tables, max_responses, sector, isotope, show_peaks,
+    weight_max, ib_anchor, scale, min_prom)
+    signal = lift(b -> overlay_bdg_signal(b.property, b.variant), band; ignore_equal_values = true)
     title = lift(band, sector, isotope) do b, s, i
         label = i == "combined" ? "162Dy + 164Dy" : "$(i)Dy"
         "$(b.label)     |     $label     |     $s"
     end
-    Label(layout[1, 1:2], title; fontsize = 17)
+    linewidth_source = lift(signal) do moment
+        isnothing(moment) && return "BdG linewidth · No moment mapped"
+        suffix = get(max_responses, moment, 0.0) > BDG_RESPONSE_ZERO_ATOL ? "" : " (minimum width)"
+        return "BdG linewidth · $moment$suffix"
+    end
+    header = GridLayout(layout[1, 1:2])
+    Label(header[1, 1], title; fontsize = 17)
+    Label(header[2, 1], linewidth_source; fontsize = 14)
+    rowgap!(header, 4)
     top = Axis(layout[2, 1]; xaxisposition = :top, xlabel = bdg_a22_axis_label(),
         backgroundcolor = :transparent, xgridvisible = false, ygridvisible = false)
     hideydecorations!(top)
@@ -138,14 +200,26 @@ function draw_ib_bdg_overlay!(layout, band, tables, sector, isotope, show_peaks,
         active = lift(==(group), sector)
         for mode in groupby(sort(table, [:branch, :a22_a0]), :branch)
             color = bdg_branch_color(first(mode.branch))
+            widths = lift((s, i) -> calc_bdg_linewidths(mode, s, i, max_responses), signal, isotope)
             for part in split_bdg_branch(mode)
+                coordinates = Point2d.(part.a22, part.freq)
+                if length(coordinates) > 1
+                    # A constant-width half segment on each side of the midpoint works in Cairo and GL.
+                    coordinates = [point for (p, q) in zip(coordinates, view(coordinates, 2:length(coordinates)))
+                        for point in (p, p + (q - p)/2, p + (q - p)/2, q)]
+                end
                 points = lift(calibration) do cal
-                    Point2d.(cal.offset .+ cal.slope .* part.a22, part.freq)
+                    [Point2d(cal.offset + cal.slope * p[1], p[2]) for p in coordinates]
                 end
                 if length(part.freq) == 1
-                    scatter!(ax, points; color, visible = active)
+                    markersize = lift(w -> 2 + 2 * w[only(part.rows)], widths)
+                    scatter!(ax, points; color, visible = active, markersize)
                 else
-                    lines!(ax, points; color, visible = active, linewidth = 2,
+                    linewidth = lift(widths) do w
+                        [width for (a, b) in zip(part.rows, first(part.rows)+1:last(part.rows))
+                            for width in (w[a], w[a], w[b], w[b])]
+                    end
+                    linesegments!(ax, points; color, visible = active, linewidth, linecap = :round,
                         linestyle = part.dashed ? Linestyle([0, 1.5, 2.6]) : :solid)
                 end
             end
@@ -175,6 +249,7 @@ function show_ib_bdg_overlay(dir_band::AbstractString, path_bdg::AbstractString;
     tables = jldopen(path_bdg) do f
         Dict("$s/$sym" => f["$s/$sym"] for s in keys(f) for sym in keys(f[s]))
     end
+    max_responses = calc_bdg_response_maxima(tables)
     sectors = sort!(collect(keys(tables)))
     fig = Figure(size = (1020, 800), fontsize = 16, backgroundcolor = :white)
     controls = GridLayout(fig[1, 1])
@@ -196,7 +271,7 @@ function show_ib_bdg_overlay(dir_band::AbstractString, path_bdg::AbstractString;
     footer = GridLayout(fig[4, 1])
     toggle_peaks = Toggle(footer[1, 1]; active = false)
     Label(footer[1, 2], "Peak dots")
-    plot = draw_ib_bdg_overlay!(plot_layout, band, tables, sector, isotope, toggle_peaks.active,
+    plot = draw_ib_bdg_overlay!(plot_layout, band, tables, max_responses, sector, isotope, toggle_peaks.active,
         weight_max, ib_anchor, scale, min_prom)
     button = Button(footer[1, 3]; label = "Save SVG")
     status = Label(footer[1, 4], ""; halign = :left, tellwidth = false, fontsize = 13)
@@ -207,7 +282,7 @@ function show_ib_bdg_overlay(dir_band::AbstractString, path_bdg::AbstractString;
             out = Figure(size = (960, 595), fontsize = 16, backgroundcolor = :transparent)
             # Freeze the selected data, calibration and zoom for the export.
             view = draw_ib_bdg_overlay!(GridLayout(out[1, 1]), Observable(b),
-                Dict(group => tables[group]), Observable(group), Observable(isotope[]),
+                Dict(group => tables[group]), max_responses, Observable(group), Observable(isotope[]),
                 Observable(toggle_peaks.active[]), Observable(weight_max[]), Observable(ib_anchor[]),
                 Observable(scale[]), Observable(min_prom[]))
             limits!(view.ax, plot.ax.finallimits[])
@@ -234,8 +309,8 @@ function show_ib_bdg_overlay(dir_band::AbstractString, path_bdg::AbstractString;
         toggle_peaks, sliders, button, last_save)
 end
 
-dir_ib_overlay = raw"C:\Users\ky\OneDrive\Source Shared\DyGist\Data\Excitations\AnlzRoutine\[11.21].105.DynRangeSel.[←100,103]"
-path_bdg_overlay = raw"C:\Users\ky\OneDrive\Source Shared\DyGist\Data\Excitations\Simulations\06.[2026.11.21].BdG\four_sector_bdg_modes_a22_90_to110.jld2"
+dir_ib_overlay = raw"C:\Users\ky\OneDrive\Source Shared\DyGist\Data\Excitations\AnlzRoutine\[12.04].107.DynRangeSel.[←100,103]"
+path_bdg_overlay = raw"C:\Users\ky\OneDrive\Source Shared\DyGist\Data\Excitations\Simulations\06.[2026.11.21].BdG\bdg_modes_signal_observable.jld2"
 ib_bdg_viewer = show_ib_bdg_overlay(dir_ib_overlay, path_bdg_overlay)
 if !isinteractive() && abspath(PROGRAM_FILE) == @__FILE__
     wait(ib_bdg_viewer.screen)
