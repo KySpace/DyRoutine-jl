@@ -3,20 +3,8 @@ using CairoMakie, GLMakie
 using Colors: Oklch
 using LaTeXStrings
 
-hue_theme_istp = Dict("162" => 11.0, "164" => 250.0)
+include(joinpath(@__DIR__, "isotope_palette.jl"))
 GLMakie.activate!()
-
-function gen_clrmap_solo(hue; thres_alpha=0.0, alpha_base=1.0)
-    clrmap = [
-        begin
-            alpha = thres_alpha <= 0 || abs(t) > thres_alpha ?
-                    1.0 :
-                    clamp(abs(t) / thres_alpha * (1 - alpha_base) + alpha_base, 0, 1)
-            Oklch(1 - 0.8 * t, 0.24 * t, hue) |> c -> RGBAf(c, alpha)
-        end
-        for t in range(0, 1; length=256)]
-    return clrmap
-end
 
 function clr_parabola(t, hue, light_maxchroma, chroma_max, light_min;
     thres_alpha=0.0, alpha_base=1.0, light_max=1.0, chroma_lightmax=0,

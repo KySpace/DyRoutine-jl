@@ -46,28 +46,38 @@ end
 path_csv = isempty(ARGS) ? joinpath(path_comparison, "four_sector_bdg_modes_a22_90_to110.csv") : only(ARGS)
 path_stem = splitext(path_csv)[1]
 path_jld2 = joinpath(dirname(path_csv), "bdg_modes_signal_observable.jld2")
-modes = CSV.read(path_csv, DataFrame; stripwhitespace = true, stringtype = String, pool = false)
-rename!(strip, modes)
-response_rows = map(spec -> align_bdg_response_rows(modes, spec), response_files)
-for (name, sources) in pairs(response_columns)
-    coefficients = Vector{Union{Missing, Float64}}(missing, nrow(modes))
-    for (file, column) in sources
-        for (i, row) in pairs(response_rows[file])
-            isnothing(row) && continue
-            value = row[column]
-            if !ismissing(value) && isfinite(value)
-                coefficients[i] = abs(value)
+modes = read_bdg_spectrum(path_csv)
+# Preserve the full response table written by calc_bdg_mode_observables.jl.
+full_response_columns = (keys(response_columns)..., :fM2_162, :fM2_164)
+has_full_responses(table) = all(column -> hasproperty(table, column), full_response_columns)
+computed_responses = has_full_responses(modes)
+groups = groupby(modes, [:sector, :symmetry_sector])
+keep_completed = !computed_responses && isfile(path_jld2) && jldopen(path_jld2) do file
+    all(keys(groups)) do key
+        path = "$(key.sector)/$(key.symmetry_sector)"
+        haskey(file, path) && has_full_responses(file[path])
+    end
+end
+
+if !computed_responses && !keep_completed
+    response_rows = map(spec -> align_bdg_response_rows(modes, spec), response_files)
+    for (name, sources) in pairs(response_columns)
+        coefficients = Vector{Union{Missing, Float64}}(missing, nrow(modes))
+        for (file, column) in sources
+            for (i, row) in pairs(response_rows[file])
+                isnothing(row) && continue
+                value = row[column]
+                if !ismissing(value) && isfinite(value)
+                    coefficients[i] = abs(value)
+                end
             end
         end
+        modes[!, name] = coefficients
     end
-    modes[!, name] = coefficients
 end
-groups = groupby(modes, [:sector, :symmetry_sector])
 
-jldopen(path_jld2, "w") do file
-    for (key, rows) in pairs(groups)
-        file["$(key.sector)/$(key.symmetry_sector)"] = DataFrame(rows)
-    end
+if !keep_completed
+    save_bdg_sector_tables(path_jld2, modes)
 end
 
 dash_imag = Linestyle([0.0, 1.5, 2.6])

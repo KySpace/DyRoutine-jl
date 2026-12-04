@@ -1,5 +1,30 @@
 using DataFrames
 using CairoMakie: Makie
+import CSV
+using JLD2: jldopen
+
+function read_bdg_spectrum(path::AbstractString)
+    modes = CSV.read(path, DataFrame; stripwhitespace = true, stringtype = String, pool = false)
+    rename!(strip, modes)
+    for name in (:overlap_from_previous, :overlap_margin)
+        name in propertynames(modes) || continue
+        modes[!, name] = map(modes[!, name]) do value
+            ismissing(value) && return missing
+            value isa Real && return Float64(value)
+            text = strip(value)
+            return isempty(text) ? missing : parse(Float64, text)
+        end
+    end
+    return modes
+end
+
+function save_bdg_sector_tables(path::AbstractString, modes::AbstractDataFrame)
+    jldopen(path, "w") do file
+        for (key, rows) in pairs(groupby(modes, [:sector, :symmetry_sector]))
+            file["$(key.sector)/$(key.symmetry_sector)"] = DataFrame(rows)
+        end
+    end
+end
 
 function bdg_a22_axis_label()
     return Makie.rich(Makie.rich("a"; font = :italic), Makie.subscript("22"), "/",

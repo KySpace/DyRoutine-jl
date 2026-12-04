@@ -55,7 +55,8 @@ function calc_bdg_response_maxima(tables::AbstractDict)
         for table in values(tables), isotope in ("162", "164")
             column = Symbol(signal, "_", isotope)
             hasproperty(table, column) || continue
-            max_response = max(max_response, maximum(skipmissing(table[!, column]); init = 0.0))
+            responses = (value for value in skipmissing(table[!, column]) if isfinite(value))
+            max_response = max(max_response, maximum(responses; init = 0.0))
         end
         maxima[signal] = max_response
     end
@@ -74,7 +75,8 @@ function calc_bdg_linewidths(mode::AbstractDataFrame, signal::Union{Symbol, Noth
     for i in isotopes
         column = Symbol(signal, "_", i)
         hasproperty(mode, column) || continue
-        responses .= max.(responses, coalesce.(mode[!, column], 0.0))
+        response = coalesce.(mode[!, column], 0.0)
+        responses .= max.(responses, ifelse.(isfinite.(response), response, 0.0))
     end
     return lo .+ (hi - lo) .* (responses ./ max_response)
 end
